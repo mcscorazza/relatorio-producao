@@ -107,6 +107,7 @@ def _serializar_ciclo(c, jornada, indices_arco, fim_efetivo):
             "fim": _iso(e["fim"]),
             "duracao_s": e["duracao"],
             "duracao_prod_s": jornada.segundos(e["inicio"], e["fim"]),
+            "retrabalho": bool(e.get("retrabalho")),
             # Etapa 10 é sintética (fixa 5 min) e a 60 é limitada a 5 min;
             # etapa encerrada à força também não representa duração real.
             "estimada": cod in (10, 60) or (forcado and e["fim"] == c["fim_ciclo"]),

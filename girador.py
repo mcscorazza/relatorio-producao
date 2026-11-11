@@ -67,6 +67,10 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
       chega em 0°/180° (e antes da etapa 30). Sem `arcos` (ou sem solda nesse
       trecho), usa o instante em que o girador chegou na posição.
     - Etapa 10: cinco minutos antes da etapa 20.
+    - Retrabalho na etapa 40: uma lateral que vem DIRETO depois da etapa 40
+      (sem passar por 0°/180°, depois de removido o ruído) não é uma nova viga,
+      pois toda viga começa com a etapa 20 em 0°/180°. Ela é absorvida pela
+      etapa 40, que passa a terminar só quando o girador sai para 0°/180°.
     - Ciclos com duração acima de DURACAO_MAXIMA_CICLO_S (5 h) são descartados
       (provável falha do sensor). Se `descartados` (lista) for informada, os
       ciclos descartados dentro da janela são acrescentados a ela.
@@ -250,6 +254,7 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
         # -----------------------------------------------------
         idx_50 = -1
         idx_60 = -1
+        idx_retrab = []  # laterais de retrabalho logo após a etapa 40
 
         j = idx_40 + 1
 
@@ -295,8 +300,14 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
                 idx_60 = j
                 break
 
-            # Uma posição lateral diferente interrompe a busca.
             if ang in (90, 270):
+                # Lateral logo após a etapa 40 (ou após outro retrabalho),
+                # sem passar por 0°/180°: retrabalho da etapa 40.
+                if j - 1 == idx_40 or (idx_retrab and j - 1 == idx_retrab[-1]):
+                    idx_retrab.append(j)
+                    j += 1
+                    continue
+                # Qualquer outra lateral interrompe a busca.
                 break
 
             j += 1
@@ -307,6 +318,14 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
         e_20 = get_etapa_real(idx_20)
         e_30 = get_etapa_real(idx_30)
         e_40 = get_etapa_real(idx_40)
+        if e_40 and idx_retrab:
+            # A etapa 40 só termina quando o girador sai do retrabalho.
+            ult = idx_retrab[-1]
+            fim_40 = estados[ult + 1]["dt"] if ult + 1 < len(estados) else None
+            e_40["fim"] = fim_40
+            e_40["duracao"] = (fim_40 - e_40["inicio"]).total_seconds() if fim_40 else None
+            e_40["status"] = "Finalizada" if fim_40 else "Em andamento"
+            e_40["retrabalho"] = [estados[x]["angulo"] for x in idx_retrab]
         e_50 = get_etapa_real(idx_50)
         e_60 = get_etapa_real(idx_60)
 
@@ -341,7 +360,7 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
 
         seq_angles = [
             f'{estados[idx]["angulo"]}°'
-            for idx in (idx_20, idx_30, idx_40, idx_50, idx_60)
+            for idx in (idx_20, idx_30, idx_40, *idx_retrab, idx_50, idx_60)
             if idx is not None and idx >= 0
         ]
 

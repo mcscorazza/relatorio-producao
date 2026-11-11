@@ -1575,7 +1575,7 @@
               const et = c.etapas
                 .map((e) =>
                   e.presente
-                    ? `<tr><td><b>${e.cod}</b></td><td>${esc(e.nome)}</td><td>${fmtHora(e.inicio)}</td><td>${fmtHora(e.fim)}</td><td class="num">${fmtDur(e.duracao_prod_s)}${descontado(e.duracao_s, e.duracao_prod_s)}${e.estimada ? ' <span class="muted">(est.)</span>' : ""}</td><td>${e.angulo}°</td></tr>`
+                    ? `<tr><td><b>${e.cod}</b></td><td>${esc(e.nome)}</td><td>${fmtHora(e.inicio)}</td><td>${fmtHora(e.fim)}</td><td class="num">${fmtDur(e.duracao_prod_s)}${descontado(e.duracao_s, e.duracao_prod_s)}${e.estimada ? ' <span class="muted">(est.)</span>' : ""}${e.retrabalho ? ' <span class="muted" title="O girador voltou a uma lateral antes de sair para 0°/180°">(com retrabalho)</span>' : ""}</td><td>${e.angulo}°</td></tr>`
                     : `<tr class="muted"><td><b>${e.cod}</b></td><td>${esc(e.nome)}</td><td colspan="4">${e.cod === 50 ? "Opcional (pulada)" : "Indeterminada"}</td></tr>`,
                 )
                 .join("");
