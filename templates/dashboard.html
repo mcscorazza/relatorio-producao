@@ -1004,13 +1004,16 @@
           <div class="maq" id="maq"></div>
         </div>
         <div class="card c4">
-          <h2>Tempo ocioso entre ciclos</h2>
-          <p class="hint">Só dentro dos turnos e fora das refeições.</p>
+          <h2>Tempo ocioso por dia e turno</h2>
+          <p class="hint">
+            Todo o tempo de turno sem ciclo: do início do turno ao 1º ciclo, entre
+            ciclos e do último ciclo ao fim do turno. Sem almoço e janta.
+          </p>
           <div class="chart-box"><canvas id="cOcioso"></canvas></div>
         </div>
         <div class="card c6">
           <h2>Maiores paradas</h2>
-          <p class="hint">Ociosidade entre ciclos consecutivos.</p>
+          <p class="hint">Maiores períodos sem ciclo dentro dos turnos.</p>
           <div class="scroll" id="paradas"></div>
         </div>
         <div class="card c6">
@@ -1115,6 +1118,17 @@
         return `${d}/${m}`;
       };
       const min = (s) => +(s / 60).toFixed(1);
+      // O que delimita um período ocioso: um ciclo, ou a borda do turno / agora.
+      const LIMITE = {
+        inicio_turno: "início do turno",
+        fim_turno: "fim do turno",
+        agora: "agora",
+        descartado: "ciclo descartado",
+      };
+      const rotuloLimite = (tipo, n) =>
+        tipo === "ciclo"
+          ? `<b>#${n}</b>`
+          : `<span class="muted">${LIMITE[tipo] || "—"}</span>`;
       const media = (a) =>
         a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
       const descontado = (bruto, prod) =>
@@ -1272,11 +1286,11 @@
             { cor: "var(--e40)", meter: utilMedia },
           ) +
           kpi(
-            "Ocioso entre ciclos",
+            "Tempo ocioso",
             fmtDur(ociosoTotal),
             paradas.length
               ? `${paradas.length} intervalo${paradas.length > 1 ? "s" : ""} · média ${fmtDur(ociosoTotal / paradas.length)}`
-              : "sem intervalos",
+              : "nenhum período ocioso",
             { cor: "var(--warn)" },
           ) +
           kpi(
@@ -1516,11 +1530,11 @@
           .sort((a, b) => b.duracao_s - a.duracao_s)
           .slice(0, 8);
         $("#paradas").innerHTML =
-          `<table><thead><tr><th>Entre ciclos</th><th>Início</th><th>Fim</th><th>Duração</th></tr></thead><tbody>` +
+          `<table><thead><tr><th>Período</th><th>Início</th><th>Fim</th><th>Duração</th></tr></thead><tbody>` +
           (top
             .map(
               (p) =>
-                `<tr><td><b>#${p.entre[0]}</b> → <b>#${p.entre[1]}</b> <span class="turno muted"><i style="background:${corTurno(p.turno)}"></i>${esc(p.turno)}</span></td><td>${fmtHM(p.inicio)}</td><td>${fmtHM(p.fim)}</td><td class="num">${fmtDur(p.duracao_s)}</td></tr>`,
+                `<tr><td>${rotuloLimite(p.inicio_em, p.entre[0])} → ${rotuloLimite(p.fim_em, p.entre[1])} <span class="turno muted"><i style="background:${corTurno(p.turno)}"></i>${esc(p.turno)}</span></td><td>${fmtHM(p.inicio)}</td><td>${fmtHM(p.fim)}</td><td class="num">${fmtDur(p.duracao_s)}</td></tr>`,
             )
             .join("") ||
             `<tr><td colspan="4" class="empty">Nenhuma parada no período.</td></tr>`) +

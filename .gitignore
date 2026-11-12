@@ -19,3 +19,6 @@ relatorio_producao*.html
 .vscode/
 .idea/
 Thumbs.db
+
+# Logs do job noturno
+logs/

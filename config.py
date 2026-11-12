@@ -7,3 +7,9 @@ TZ_UTC = timezone.utc
 # Ciclo que dura mais que isso (já terminado ou ainda "em andamento") é descartado:
 # na prática indica falha do sensor do girador, não uma viga real.
 DURACAO_MAXIMA_CICLO_S = 10 * 3600
+
+# Versão das regras de detecção (ciclos, etapas, jornada). Gravada em cada linha do
+# histórico (Postgres). INCREMENTE quando mudar a lógica em girador.py/periodos.py/turnos.py:
+# assim dá para saber quais dias foram calculados com qual regra.
+# v2: ocioso passou a ser todo o tempo de turno sem ciclo (antes: só entre ciclos).
+REGRA_VERSAO = 2

@@ -53,7 +53,8 @@ def _primeiro_arco(arcos, fins, ini, fim):
     return datetime.fromtimestamp(max(arcos[k][0], ini_ts), tz=TZ_LOCAL)
 
 
-def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None, descartados=None):
+def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None, descartados=None,
+                               estados_saida=None):
     """
     Detecta ciclos completos (Etapas 10 a 60) pelas âncoras laterais.
 
@@ -74,6 +75,9 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
     - Ciclos com duração acima de DURACAO_MAXIMA_CICLO_S (5 h) são descartados
       (provável falha do sensor). Se `descartados` (lista) for informada, os
       ciclos descartados dentro da janela são acrescentados a ela.
+    - Se `estados_saida` (lista) for informada, recebe os estados do girador já
+      limpos de ruído ([{"dt", "angulo"}]); é o que o job de persistência usa
+      para registrar os "tombos" válidos.
     - Etapa 60: limitada a cinco minutos.
     """
     LIMITE_RUIDO_270_SEGUNDOS = 90
@@ -176,6 +180,9 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
                 if not estados_recompactados or estados_recompactados[-1]["angulo"] != est["angulo"]:
                     estados_recompactados.append(est)
             estados = estados_recompactados
+
+    if estados_saida is not None:
+        estados_saida.extend(estados)
 
     # ---------------------------------------------------------
     # 5. Auxiliar: extrair etapa real
