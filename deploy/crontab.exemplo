@@ -7,6 +7,10 @@ MAILTO=voce@empresa.com.br          # o cron envia e-mail se o comando sair com 
 # (01:40 de seg a qui; 21:40 na sexta). Roda todos os dias: é idempotente e pega hora extra de fim de semana.
 30 2 * * *  cd /opt/viga_htt && ./venv/bin/python persistir.py >> logs/persistir.log 2>&1
 
-# Backup do Postgres 03:15 (a base fica na mesma EC2). Guarda 14 dias.
-# Requer ~/.pgpass (chmod 600) com a senha do usuário, para o pg_dump não pedir senha.
-15 3 * * *  mkdir -p /var/backups/viga && pg_dump -Fc -h 127.0.0.1 -U viga_etl viga > /var/backups/viga/viga_$(date +\%F).dump && find /var/backups/viga -name 'viga_*.dump' -mtime +14 -delete
+# Backup do Postgres (container viga_postgres) às 03:15. Guarda 14 dias.
+# `docker exec` usa o pg_dump de dentro do container: não precisa de cliente Postgres nem de senha no host.
+# Importante: a base e o backup ficam na MESMA EC2. Copie também para fora dela (ex.: aws s3 cp ... s3://seu-bucket/).
+15 3 * * *  mkdir -p /var/backups/viga && docker exec viga_postgres pg_dump -Fc -U viga_etl viga > /var/backups/viga/viga_$(date +\%F).dump && find /var/backups/viga -name 'viga_*.dump' -mtime +14 -delete
+
+# Restaurar (se precisar):
+#   docker exec -i viga_postgres pg_restore -U viga_etl -d viga --clean --if-exists < /var/backups/viga/viga_AAAA-MM-DD.dump

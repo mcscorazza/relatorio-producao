@@ -18,12 +18,20 @@ cp .env.example .env      # preencha INFLUX_* e PG_*
 
 ## Histórico por turno no Postgres
 
-### 1. Criar o usuário e o banco (uma vez, como superusuário)
-```sql
-CREATE ROLE viga_etl LOGIN PASSWORD 'troque-esta-senha';
-CREATE DATABASE viga OWNER viga_etl;
+### 1. Subir o Postgres (Docker, em um compose **separado** da stack MING)
+```bash
+cd deploy/postgres
+cp .env.example .env          # defina POSTGRES_PASSWORD
+docker compose up -d && docker compose ps      # aguarde ficar "healthy"
 ```
-Deixe o Postgres escutando só em `127.0.0.1` (ele roda na mesma EC2). Preencha `PG_*` no `.env`.
+O usuário e o banco (`viga_etl` / `viga`) são criados automaticamente na primeira subida. A porta fica
+publicada **só em `127.0.0.1`** (o `persistir.py` roda no host, via cron): não libere a 5432 no Security Group.
+Os dados ficam no volume `viga_pgdata` e sobrevivem a `docker compose down` e a reinícios da EC2
+(`restart: unless-stopped`). Depois preencha `PG_*` no `.env` da raiz com os mesmos valores
+(`PG_HOST=127.0.0.1`).
+
+Dica: se um dia o Grafana da stack MING for ler este banco, não abra porta: crie uma rede
+(`docker network create dados`) e ligue os dois compose a ela (veja os comentários no compose).
 
 ### 2. Criar as tabelas
 ```bash
@@ -37,7 +45,7 @@ Deixe o Postgres escutando só em `127.0.0.1` (ele roda na mesma EC2). Preencha 
 Roda em blocos de 7 dias. Dias sem nenhuma leitura são pulados e **nunca apagam** o que já estava gravado.
 
 ### 4. Agendar (cron)
-Veja `deploy/crontab.exemplo`: `30 2 * * *` (depois do fim do 2º turno) + backup diário com `pg_dump`.
+Veja `deploy/crontab.exemplo`: `30 2 * * *` (depois do fim do 2º turno) + backup diário via `docker exec ... pg_dump`.
 O job reprocessa os **2 últimos dias produtivos encerrados** a cada noite; rodar de novo não duplica nada.
 
 ### Comandos úteis

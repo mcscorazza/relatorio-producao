@@ -1,0 +1,49 @@
+# Postgres do histórico por turno (Viga HTT).
+# Compose SEPARADO da stack MING: o banco do histórico não é derrubado/recriado junto com
+# Influx, Mosquitto, Grafana e Node-RED.
+#
+#   cd deploy/postgres
+#   cp .env.example .env        # defina POSTGRES_PASSWORD
+#   docker compose up -d
+#   docker compose ps           # deve ficar "healthy"
+#
+# O banco só escuta em 127.0.0.1 da EC2 (o persistir.py roda no host, via cron). Não libere a
+# porta 5432 no Security Group.
+
+name: viga-postgres
+
+services:
+  postgres:
+    image: postgres:17            # mesma versão major usada nos testes (17.2)
+    container_name: viga_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-viga_etl}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no arquivo .env}
+      POSTGRES_DB: ${POSTGRES_DB:-viga}
+      TZ: America/Sao_Paulo
+    command: ["postgres", "-c", "timezone=America/Sao_Paulo", "-c", "log_timezone=America/Sao_Paulo"]
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - viga_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Para o Grafana (da stack MING) ler este banco no futuro, sem abrir porta: crie a rede
+    # `docker network create dados`, descomente abaixo e ponha a mesma rede (external) no Grafana.
+    #   networks: [dados]
+
+volumes:
+  viga_pgdata:
+
+# networks:
+#   dados:
+#     external: true
