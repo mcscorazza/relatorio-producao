@@ -813,6 +813,58 @@
         }
       }
 
+      /* Painéis recolhíveis */
+      .paineis-acoes {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      .paineis-acoes .chip {
+        font-size: 12px;
+        padding: 5px 12px;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        cursor: pointer;
+        user-select: none;
+      }
+      .card-toggle {
+        flex: none;
+        width: 28px;
+        height: 28px;
+        display: grid;
+        place-items: center;
+        padding: 0;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .card-head:hover .card-toggle {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+      .card-toggle svg {
+        transition: transform 0.2s;
+      }
+      .card.recolhido .card-toggle svg {
+        transform: rotate(-90deg);
+      }
+      .card.recolhido .card-body {
+        display: none;
+      }
+      /* recolhido não estica até a altura dos vizinhos da mesma linha */
+      .card.recolhido {
+        align-self: start;
+        padding-top: 12px;
+        padding-bottom: 12px;
+      }
+
       /* Rodapé (aviso de ciclos descartados + explicação dos tempos) */
       .rodape {
         margin-top: 24px;
@@ -973,13 +1025,18 @@
 
       <section class="kpis skel" id="kpis"></section>
 
+      <div class="paineis-acoes">
+        <button type="button" class="chip" id="recolherTudo">Recolher todos</button>
+        <button type="button" class="chip" id="expandirTudo">Expandir todos</button>
+      </div>
+
       <section class="grid">
-        <div class="card c4">
+        <div class="card c4" data-painel="producao">
           <h2>Produção por dia</h2>
           <p class="hint">Vigas concluídas por dia produtivo e turno.</p>
           <div class="chart-box"><canvas id="cProd"></canvas></div>
         </div>
-        <div class="card c8">
+        <div class="card c8" data-painel="duracao">
           <h2>Duração de cada ciclo</h2>
           <p class="hint">
             Tempo produtivo. Clique em uma barra para abrir o ciclo na tabela.
@@ -988,22 +1045,25 @@
           <div class="legend" id="legCiclos"></div>
           <div class="chart-box"><canvas id="cCiclos"></canvas></div>
         </div>
-        <div class="card c4">
+        <div class="card c4" data-painel="etapas">
           <h2>Tempo médio por etapa</h2>
           <p class="hint">
             Etapas medidas (20 a 50). Estimadas e forçadas ficam de fora.
           </p>
           <div class="chart-box"><canvas id="cEtapas"></canvas></div>
         </div>
-        <div class="card c4">
+        <div class="card c4" data-painel="arco">
           <h2>Arco aberto por máquina</h2>
-          <p class="hint">Utilização = arco ÷ tempo em ciclo, por máquina.</p>
+          <p class="hint">
+            Nos turnos = arco ÷ horas dos turnos. Durante os ciclos = arco ÷ tempo
+            em ciclo.
+          </p>
           <div class="chart-box" style="height: 200px">
             <canvas id="cArco"></canvas>
           </div>
           <div class="maq" id="maq"></div>
         </div>
-        <div class="card c4">
+        <div class="card c4" data-painel="ocioso">
           <h2>Tempo ocioso por dia e turno</h2>
           <p class="hint">
             Todo o tempo de turno sem ciclo: do início do turno ao 1º ciclo, entre
@@ -1011,12 +1071,12 @@
           </p>
           <div class="chart-box"><canvas id="cOcioso"></canvas></div>
         </div>
-        <div class="card c6">
+        <div class="card c6" data-painel="paradas">
           <h2>Maiores paradas</h2>
           <p class="hint">Maiores períodos sem ciclo dentro dos turnos.</p>
           <div class="scroll" id="paradas"></div>
         </div>
-        <div class="card c6">
+        <div class="card c6" data-painel="lacunas">
           <h2>Lacunas de dados</h2>
           <p class="hint">
             Falta de leituras (sensor/rede). Não são paradas de produção.
@@ -1025,7 +1085,7 @@
         </div>
       </section>
 
-      <section class="card" style="margin-bottom: 16px">
+      <section class="card" style="margin-bottom: 16px" data-painel="timeline">
         <h2>Linha do tempo da produção</h2>
         <p class="hint">
           Início e fim de cada ciclo dentro dos turnos. Clique em um ciclo para
@@ -1035,7 +1095,7 @@
         <div class="scroll tl-scroll" id="timeline"></div>
       </section>
 
-      <section class="card">
+      <section class="card" data-painel="ciclos">
         <h2>Ciclos</h2>
         <p class="hint">
           Clique em uma linha para ver as etapas e o arco por máquina.
@@ -1118,6 +1178,11 @@
         return `${d}/${m}`;
       };
       const min = (s) => +(s / 60).toFixed(1);
+      // Porcentagem; abaixo de 10% mostra uma casa (ex.: 3,7%).
+      const pct = (v) =>
+        v == null
+          ? "—"
+          : (v > 0 && v < 10 ? v.toFixed(1).replace(".", ",") : v.toFixed(0)) + "%";
       // O que delimita um período ocioso: um ciclo, ou a borda do turno / agora.
       const LIMITE = {
         inicio_turno: "início do turno",
@@ -1241,6 +1306,22 @@
         const utilMedia = nomesMaq.length && tempoEmCiclo
           ? nomesMaq.reduce((a, m) => a + utilMaq(m), 0) / nomesMaq.length
           : null;
+        // % de arco NOS TURNOS = todo o arco ÷ horas dos turnos (inclui solda fora de
+        // ciclo e ciclos descartados; as horas deles também entram no divisor).
+        const turnosArco = DADOS.arco_turnos.filter((t) => TURNO === "todos" || t.turno === TURNO);
+        const horasTurnos = turnosArco.reduce((a, t) => a + t.produtivo_s, 0);
+        const arcoT = {};
+        for (const t of turnosArco)
+          for (const [m, v] of Object.entries(t.arco || {})) {
+            arcoT[m] ??= { s: 0, as: 0 };
+            arcoT[m].s += v.arco_s || 0;
+            arcoT[m].as += (v.corrente_A || 0) * (v.arco_s || 0);
+          }
+        const nomesMaqT = Object.keys(arcoT).sort();
+        const utilTurno = (m) => (horasTurnos ? (arcoT[m].s / horasTurnos) * 100 : null);
+        const utilTurnoMedia = nomesMaqT.length && horasTurnos
+          ? nomesMaqT.reduce((a, m) => a + utilTurno(m), 0) / nomesMaqT.length
+          : null;
         const ociosoTotal = paradas.reduce((a, p) => a + p.duracao_s, 0);
         const ocup = tempoDisp
           ? Math.min(100, (tempoEmCiclo / tempoDisp) * 100)
@@ -1276,14 +1357,14 @@
             { cor: "var(--good)", meter: ocup == null ? null : ocup },
           ) +
           kpi(
-            "Arco aberto (média)",
-            utilMedia == null ? "—" : utilMedia.toFixed(0) + "%",
-            nomesMaq.length
-              ? nomesMaq
-                  .map((m) => `${esc(m.replace("VigaHTT_", ""))} ${utilMaq(m).toFixed(0)}%`)
-                  .join(" · ")
-              : "sem dados de soldagem",
-            { cor: "var(--e40)", meter: utilMedia },
+            "Arco aberto nos turnos",
+            pct(utilTurnoMedia),
+            utilTurnoMedia == null
+              ? "sem dados de soldagem"
+              : nomesMaqT
+                  .map((m) => `${esc(m.replace("VigaHTT_", ""))} ${pct(utilTurno(m))}`)
+                  .join(" · ") + `<br><b>${pct(utilMedia)}</b> durante os ciclos`,
+            { cor: "var(--e40)", meter: utilTurnoMedia },
           ) +
           kpi(
             "Tempo ocioso",
@@ -1455,32 +1536,46 @@
         });
 
         // ---------- 4) Arco por máquina ----------
-        const maqs = Object.keys(arco).sort();
+        const maqs = [...new Set([...nomesMaqT, ...nomesMaq])].sort();
         criar("cArco", {
           type: "bar",
           data: {
             labels: maqs.map((m) => m.replace("VigaHTT_", "")),
             datasets: [
               {
-                label: "Arco aberto (min)",
-                ...barra([css("--e40"), css("--e60")], { maxBarThickness: 56 }),
-                data: maqs.map((m) => min(arco[m].s)),
+                label: "Nos turnos (min)",
+                ...barra(css("--e40"), { maxBarThickness: 40 }),
+                data: maqs.map((m) => min(arcoT[m]?.s || 0)),
+              },
+              {
+                label: "Dentro dos ciclos (min)",
+                ...barra(css("--e60"), { maxBarThickness: 40 }),
+                data: maqs.map((m) => min(arco[m]?.s || 0)),
               },
             ],
           },
           options: baseChart({
             y: { title: { display: true, text: "min", color: css("--muted") } },
+            plugins: {
+              legend: {
+                display: true,
+                position: "bottom",
+                labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8, color: css("--muted") },
+              },
+              tooltip: { backgroundColor: css("--tip"), titleColor: css("--tip-ink"), bodyColor: css("--tip-ink"), padding: 10, cornerRadius: 10 },
+            },
           }),
         });
         $("#maq").innerHTML =
           maqs
             .map((m) => {
-              const a = arco[m],
-                cor = a.s ? a.as / a.s : null;
-              return `<div><strong>${esc(m.replace("VigaHTT_", ""))}</strong>Utilização <b>${tempoEmCiclo ? ((a.s / tempoEmCiclo) * 100).toFixed(0) : "—"}%</b> · ${fmtDur(a.s)}<br>Corrente média <b>${cor ? cor.toFixed(0) + " A" : "—"}</b></div>`;
+              const t = arcoT[m] || { s: 0, as: 0 },
+                c = arco[m] || { s: 0, as: 0 },
+                cor = t.s ? t.as / t.s : null;
+              return `<div><strong>${esc(m.replace("VigaHTT_", ""))}</strong>Nos turnos <b>${pct(horasTurnos ? (t.s / horasTurnos) * 100 : null)}</b> · ${fmtDur(t.s)}<br>Nos ciclos <b>${pct(tempoEmCiclo ? (c.s / tempoEmCiclo) * 100 : null)}</b> · ${fmtDur(c.s)}<br>Corrente média <b>${cor ? cor.toFixed(0) + " A" : "—"}</b></div>`;
             })
             .join("") ||
-          `<div class="empty">Sem dados de soldagem nos ciclos.</div>`;
+          `<div class="empty">Sem dados de soldagem no período.</div>`;
 
         // ---------- 5) Ocioso por dia/turno ----------
         const diasP = [...new Set(DADOS.paradas.map((p) => p.dia))].sort();
@@ -1685,10 +1780,84 @@
         });
       }
 
+      // ---------- Painéis recolhíveis (a escolha fica salva neste navegador) ----------
+      const CHAVE_PAINEIS = "dash-paineis-recolhidos";
+
+      function lerRecolhidos() {
+        try {
+          return new Set(JSON.parse(localStorage.getItem(CHAVE_PAINEIS)) || []);
+        } catch (e) {
+          return new Set();
+        }
+      }
+
+      function salvarPaineis() {
+        const ids = [...document.querySelectorAll(".card.recolhido[data-painel]")].map(
+          (c) => c.dataset.painel,
+        );
+        try {
+          localStorage.setItem(CHAVE_PAINEIS, JSON.stringify(ids));
+        } catch (e) {}
+      }
+
+      function definirPainel(card, recolher) {
+        card.classList.toggle("recolhido", recolher);
+        card.querySelector(".card-toggle").setAttribute("aria-expanded", String(!recolher));
+        if (!recolher)
+          Object.values(charts)
+            .filter((ch) => card.contains(ch.canvas))
+            .forEach((ch) => {
+              // gráfico criado escondido nasce com tamanho 0: para a animação
+              // pendente, remede e desenha na hora
+              ch.stop();
+              ch.resize();
+              ch.update("none");
+            });
+      }
+
+      function iniciarPaineis() {
+        const recolhidos = lerRecolhidos();
+        document.querySelectorAll(".card[data-painel]").forEach((card) => {
+          // separa o título (cabeçalho clicável) do restante (corpo)
+          const titulo = card.querySelector("h2");
+          const cab = document.createElement("div");
+          cab.className = "card-head";
+          const corpo = document.createElement("div");
+          corpo.className = "card-body";
+          while (card.firstChild) {
+            const no = card.firstChild;
+            (no === titulo ? cab : corpo).appendChild(no);
+          }
+          cab.insertAdjacentHTML(
+            "beforeend",
+            `<button type="button" class="card-toggle" title="Recolher ou expandir" aria-label="Recolher ou expandir: ${esc(titulo.textContent)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg></button>`,
+          );
+          card.append(cab, corpo);
+          cab.addEventListener("click", () => {
+            definirPainel(card, !card.classList.contains("recolhido"));
+            salvarPaineis();
+          });
+          definirPainel(card, recolhidos.has(card.dataset.painel));
+        });
+        const todos = (recolher) => {
+          document
+            .querySelectorAll(".card[data-painel]")
+            .forEach((c) => definirPainel(c, recolher));
+          salvarPaineis();
+        };
+        $("#recolherTudo").addEventListener("click", () => todos(true));
+        $("#expandirTudo").addEventListener("click", () => todos(false));
+      }
+
       function abrirCiclo(n, rolar = true, manter = false) {
         const tr = document.querySelector(`tr.ciclo[data-n="${n}"]`);
         const det = document.querySelector(`tr.det[data-d="${n}"]`);
         if (!tr) return;
+        const painel = tr.closest(".card[data-painel]");
+        if (rolar && painel.classList.contains("recolhido")) {
+          definirPainel(painel, false);
+          salvarPaineis();
+        }
         const abrir = rolar || manter ? true : det.hidden;
         det.hidden = !abrir;
         tr.classList.toggle("sel", abrir);
@@ -1800,6 +1969,7 @@
           if (DADOS) render();
         },
       );
+      iniciarPaineis();
       carregar();
     </script>
   </body>

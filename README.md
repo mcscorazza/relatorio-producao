@@ -100,5 +100,22 @@ FROM turno_arco a JOIN turno_dia d ON d.id = a.turno_id ORDER BY d.dia DESC, d.i
 - Um dia sem nenhuma leitura de solda nem do girador não gera linhas.
 - Feriados vêm de `feriados.txt`; mantenha-o atualizado também na EC2.
 
+### As duas porcentagens de arco
+| Medida | Conta | Colunas |
+|---|---|---|
+| **Nos turnos** (aproveitamento do equipamento) | todo o arco nas horas do turno ÷ essas horas (inclui solda fora de ciclo e ciclos descartados) | `turno_arco.arco_turno_s / turno_dia.produtivo_total_s` |
+| **Durante os ciclos** (eficiência do processo) | arco dentro dos ciclos válidos ÷ tempo em ciclo | `turno_arco.arco_s / turno_dia.tempo_em_ciclo_s` |
+
+```sql
+SELECT d.dia, a.maquina,
+       round(100 * sum(a.arco_turno_s) / nullif(sum(d.produtivo_total_s), 0), 1) AS pct_nos_turnos,
+       round(100 * sum(a.arco_s)       / nullif(sum(d.tempo_em_ciclo_s), 0), 1)  AS pct_durante_ciclos
+FROM turno_arco a JOIN turno_dia d ON d.id = a.turno_id
+GROUP BY d.dia, a.maquina ORDER BY d.dia DESC, a.maquina;
+```
+
+> **Depois de atualizar o código na EC2, rode `python persistir.py --init-db`** para criar colunas novas.
+> Sem isso o job noturno falha ao gravar.
+
 ## Feriados
 `feriados.txt` lista os dias sem turno (formato `AAAA-MM-DD descrição`, ou intervalo `A..B`). É relido sozinho.

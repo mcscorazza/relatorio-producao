@@ -41,6 +41,18 @@ def _arcos(cur, sql, chave, arco):
         cur.execute(sql, (chave, maq, v["arco_s"] or 0.0, v["corrente_A"]))
 
 
+def _arcos_turno(cur, turno_id, nos_ciclos, no_turno):
+    """turno_arco: arco dentro dos ciclos (arco_s) e em todo o turno (arco_turno_s)."""
+    for maq in sorted(set(nos_ciclos) | set(no_turno)):
+        c, t = nos_ciclos.get(maq, {}), no_turno.get(maq, {})
+        cur.execute(
+            """INSERT INTO turno_arco (turno_id, maquina, arco_s, corrente_a, arco_turno_s, corrente_turno_a)
+               VALUES (%s,%s,%s,%s,%s,%s)""",
+            (turno_id, maq, c.get("arco_s") or 0.0, c.get("corrente_A"),
+             t.get("arco_s") or 0.0, t.get("corrente_A")),
+        )
+
+
 def gravar_dia(cur, dia, resumos, pausas, ciclos, tombos, regra_versao, origem_pausa):
     """Apaga e regrava todo o histórico de um dia produtivo. Retorna as contagens gravadas.
 
@@ -63,15 +75,15 @@ def gravar_dia(cur, dia, resumos, pausas, ciclos, tombos, regra_versao, origem_p
     for r in sorted(resumos, key=lambda x: x["inicio"]):
         cur.execute(
             """INSERT INTO turno_dia (dia, turno, inicio, fim, produtivo_s, vigas_concluidas, ciclos_total,
-                                      ciclos_descartados, tempo_em_ciclo_s, ocioso_s, ocupacao_pct, regra_versao)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                                      ciclos_descartados, tempo_em_ciclo_s, ocioso_s, ocupacao_pct, regra_versao,
+                                      produtivo_total_s)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (r["dia"], r["turno"], r["inicio"], r["fim"], r["produtivo_s"], r["vigas_concluidas"],
              r["ciclos_total"], r["ciclos_descartados"], r["tempo_em_ciclo_s"], r["ocioso_s"],
-             r["ocupacao_pct"], regra_versao),
+             r["ocupacao_pct"], regra_versao, r["produtivo_total_s"]),
         )
         turno_id[r["turno"]] = cur.fetchone()[0]
-        _arcos(cur, "INSERT INTO turno_arco (turno_id, maquina, arco_s, corrente_a) VALUES (%s,%s,%s,%s)",
-               turno_id[r["turno"]], r["arco"])
+        _arcos_turno(cur, turno_id[r["turno"]], r["arco"], r["arco_turno"])
         n["turnos"] += 1
     limites = [(r["inicio"], r["fim"], r["turno"]) for r in resumos]
 

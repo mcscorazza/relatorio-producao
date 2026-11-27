@@ -40,17 +40,26 @@ CREATE TABLE IF NOT EXISTS turno_dia (
     ocupacao_pct        numeric(6,2),                         -- tempo_em_ciclo / produtivo
     regra_versao        integer          NOT NULL,
     calculado_em        timestamptz      NOT NULL DEFAULT now(),
+    produtivo_total_s   numeric(12,1),   -- horas do turno SEM descontar ciclos descartados (base do % de arco nos turnos)
     UNIQUE (dia, turno)
 );
+ALTER TABLE turno_dia ADD COLUMN IF NOT EXISTS produtivo_total_s numeric(12,1);
 
--- Arco/corrente por máquina no turno (soma dos ciclos do turno)
+-- Arco/corrente por máquina no turno
+--   arco_s        = soma dos ciclos válidos do turno   -> % durante os ciclos = arco_s / turno_dia.tempo_em_ciclo_s
+--   arco_turno_s  = TODO o arco nas horas do turno     -> % nos turnos        = arco_turno_s / turno_dia.produtivo_total_s
+--                   (inclui solda fora de ciclo e durante ciclos descartados)
 CREATE TABLE IF NOT EXISTS turno_arco (
     turno_id    bigint REFERENCES turno_dia(id) ON DELETE CASCADE,
     maquina     text NOT NULL,
     arco_s      numeric(12,1) NOT NULL,
     corrente_a  numeric(8,1),                              -- média ponderada pelo tempo de arco
+    arco_turno_s      numeric(12,1),
+    corrente_turno_a  numeric(8,1),
     PRIMARY KEY (turno_id, maquina)
 );
+ALTER TABLE turno_arco ADD COLUMN IF NOT EXISTS arco_turno_s numeric(12,1);
+ALTER TABLE turno_arco ADD COLUMN IF NOT EXISTS corrente_turno_a numeric(8,1);
 
 -- Almoço / janta de cada dia ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS pausa (

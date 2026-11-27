@@ -1,6 +1,12 @@
 # Crontab do usuário que roda o projeto na EC2 (crontab -e).
 # Ajuste os caminhos. O script lê o .env pelo caminho absoluto, então o cron não precisa carregá-lo.
 
+# ATENÇÃO AO FUSO: o cron usa o fuso do SERVIDOR (na EC2 costuma ser UTC; confira com `timedatectl`).
+# Os horários abaixo são de America/Sao_Paulo. Se o servidor estiver em UTC, some 3 horas
+# (02:30 -> 05:30 e 03:15 -> 06:15) ou ajuste o fuso: sudo timedatectl set-timezone America/Sao_Paulo
+# O persistir.py em si NÃO depende do fuso do servidor (usa America/Sao_Paulo internamente).
+# Crie a pasta de logs antes, senão o redirecionamento falha:  mkdir -p logs
+
 MAILTO=voce@empresa.com.br          # o cron envia e-mail se o comando sair com código != 0 ou escrever em stderr
 
 # Histórico por turno -> Postgres. 02:30 fica depois do fim do 2º turno

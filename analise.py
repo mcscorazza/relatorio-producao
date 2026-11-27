@@ -122,6 +122,27 @@ def arco_em_janela(indices_arco, jornada, ini, fim):
     return resultado
 
 
+def arco_por_turno(a):
+    """Arco de TODO o turno: {(dia, turno): {"produtivo_s", "arco": {máquina: {...}}}}.
+
+    Base da "% de arco nos turnos". Diferente dos totais de ciclo, aqui entra todo o arco
+    nas horas produtivas, inclusive solda fora de ciclo e durante ciclos DESCARTADOS. Por
+    isso `produtivo_s` também NÃO desconta o período dos descartados (numerador e
+    divisor cobrem as mesmas horas). Turno em andamento vai só até agora.
+    """
+    horas = a.jornada.disponivel(a.agora)  # sem excluir os descartados
+    resultado = {}
+    for ini, fim, dia, rotulo in a.jornada.turnos:
+        limite = min(fim, a.agora)
+        if limite <= ini:
+            continue
+        resultado[(dia, rotulo)] = {
+            "produtivo_s": horas.get((dia, rotulo), 0.0),
+            "arco": arco_em_janela(a.indices_arco, a.jornada, ini, limite),
+        }
+    return resultado
+
+
 def etapa_estimada(cod, ciclo, etapa):
     """Etapa 10 é sintética (fixa 5 min) e a 60 é limitada a 5 min; etapa
     encerrada à força (fim do ciclo forçado) também não é uma duração real."""
@@ -311,6 +332,11 @@ def resumo_por_turno(a, ciclos, paradas):
         r = resumo.get((p["dia"], p["turno"]))
         if r:
             r["ocioso_s"] += p["duracao_s"]
+    turnos_arco = arco_por_turno(a)
+    for chave, r in resumo.items():
+        total = turnos_arco.get(chave, {"produtivo_s": 0.0, "arco": {}})
+        r["produtivo_total_s"] = total["produtivo_s"]  # inclui o período de ciclos descartados
+        r["arco_turno"] = total["arco"]
     for r in resumo.values():
         r["ocupacao_pct"] = (
             min(100.0, r["tempo_em_ciclo_s"] / r["produtivo_s"] * 100.0) if r["produtivo_s"] else None
