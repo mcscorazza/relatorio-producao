@@ -28,7 +28,7 @@ from pathlib import Path
 
 from analise import (
     FIM_DIA_PRODUTIVO, analisar_periodo, calcular_paradas, carregar_registros, janela_do_periodo,
-    montar_ciclos, montar_tombos, resumo_por_turno,
+    montar_ciclos, montar_retrabalhos, montar_tombos, resumo_por_turno,
 )
 from config import REGRA_VERSAO, TZ_LOCAL
 from dados import parse_iso_utc
@@ -116,6 +116,7 @@ def calcular_bloco(dia_i, dia_f, args, agora):
     ciclos = montar_ciclos(a)
     paradas = calcular_paradas(a)
     tombos = montar_tombos(a, reg_girador)
+    retrabalhos = montar_retrabalhos(a)
     resumo = resumo_por_turno(a, ciclos, paradas)
 
     dias = [dia_i + timedelta(days=k) for k in range((dia_f - dia_i).days + 1)]
@@ -131,6 +132,7 @@ def calcular_bloco(dia_i, dia_f, args, agora):
             "ciclos": [c for c in ciclos if c["dia"] == dia],
             "paradas": [p for p in paradas if p["dia"] == dia],
             "tombos": [t for t in tombos if t["dia"] == dia],
+            "retrabalhos": [w for w in retrabalhos if w["dia"] == dia],
         }
     return por_dia, pulados
 
@@ -140,6 +142,9 @@ def mostrar(dia, d):
              sum(1 for c in d["ciclos"] if not c["descartado"]), sum(1 for c in d["ciclos"] if c["descartado"]),
              len(d["paradas"]), len(d["tombos"]), sum(1 for t in d["tombos"] if t["ruido"]),
              [(p[3], p[0].astimezone(TZ_LOCAL).strftime("%H:%M")) for p in d["pausas"]])
+    for w in d["retrabalhos"]:
+        log.info("      retrabalho %s-%s (%s)", w["inicio"].astimezone(TZ_LOCAL).strftime("%H:%M"),
+                 w["fim"].astimezone(TZ_LOCAL).strftime("%H:%M"), w["turno"])
     for r in sorted(d["resumos"], key=lambda x: x["inicio"]):
         log.info("      %-8s vigas=%d  em ciclo=%5.0f min  disponível=%5.0f min  ocioso=%4.0f min  ocupação=%s%%",
                  r["turno"], r["vigas_concluidas"], r["tempo_em_ciclo_s"] / 60, r["produtivo_s"] / 60,
@@ -212,7 +217,8 @@ def main():
                     with conn.cursor() as cur:
                         for dia, d in por_dia.items():
                             n = gravar_dia(cur, dia, d["resumos"], d["pausas"], d["ciclos"],
-                                           d["tombos"], REGRA_VERSAO, origem_pausa)
+                                           d["tombos"], REGRA_VERSAO, origem_pausa,
+                                           d["retrabalhos"])
                             for k in contagens:
                                 contagens[k] += n.get(k, 0)
                             n["paradas"] = len(d["paradas"])

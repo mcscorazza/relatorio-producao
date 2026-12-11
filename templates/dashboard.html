@@ -42,6 +42,7 @@
         --t1: #3b6cf6;
         --t2: #9b6bff;
         --t3: #94a3b8;
+        --retrab: #db2777;
         --e10: #94a3b8;
         --e20: #3b82f6;
         --e30: #8b5cf6;
@@ -76,6 +77,7 @@
           --t1: #6b93ff;
           --t2: #b494ff;
           --t3: #6f7c99;
+        --retrab: #f472b6;
           --grid: rgba(147, 160, 189, 0.14);
           --tip: #e8ecf8;
           --tip-ink: #0b1020;
@@ -102,6 +104,7 @@
         --t1: #6b93ff;
         --t2: #b494ff;
         --t3: #6f7c99;
+        --retrab: #f472b6;
         --grid: rgba(147, 160, 189, 0.14);
         --tip: #e8ecf8;
         --tip-ink: #0b1020;
@@ -738,6 +741,10 @@
       .tl-cycle.forc {
         --c: var(--bad);
       }
+      .tl-cycle.retrab {
+        --c: var(--retrab);
+        cursor: default;
+      }
       .tl-cycle.and {
         --c: var(--warn);
       }
@@ -1066,14 +1073,14 @@
         <div class="card c4" data-painel="ocioso">
           <h2>Tempo ocioso por dia e turno</h2>
           <p class="hint">
-            Todo o tempo de turno sem ciclo: do início do turno ao 1º ciclo, entre
-            ciclos e do último ciclo ao fim do turno. Sem almoço e janta.
+            Todo o tempo de turno sem ciclo nem retrabalho: do início do turno ao
+            1º ciclo, entre ciclos e até o fim do turno. Sem almoço e janta.
           </p>
           <div class="chart-box"><canvas id="cOcioso"></canvas></div>
         </div>
         <div class="card c6" data-painel="paradas">
           <h2>Maiores paradas</h2>
-          <p class="hint">Maiores períodos sem ciclo dentro dos turnos.</p>
+          <p class="hint">Maiores períodos sem ciclo nem retrabalho dentro dos turnos.</p>
           <div class="scroll" id="paradas"></div>
         </div>
         <div class="card c6" data-painel="lacunas">
@@ -1189,6 +1196,7 @@
         fim_turno: "fim do turno",
         agora: "agora",
         descartado: "ciclo descartado",
+        retrabalho: "retrabalho",
       };
       const rotuloLimite = (tipo, n) =>
         tipo === "ciclo"
@@ -1280,6 +1288,10 @@
 
       function render() {
         const { ciclos, paradas, disponivel } = filtros();
+        // Retrabalhos (laterais soldadas sem solda plana antes): não contam como viga.
+        const retrabalhos = (DADOS.retrabalhos || []).filter(
+          (w) => TURNO === "todos" || w.turno === TURNO,
+        );
         const completos = ciclos.filter((c) => c.status === "Completo");
         const andamento = ciclos.filter((c) => c.status !== "Completo");
         const forcados = completos.filter((c) => c.forcado);
@@ -1335,9 +1347,12 @@
           kpi(
             "Vigas concluídas",
             completos.length,
-            andamento.length
-              ? `${andamento.length} em andamento`
-              : "",
+            [
+              andamento.length ? `${andamento.length} em andamento` : "",
+              retrabalhos.length
+                ? `+ ${retrabalhos.length} retrabalho${retrabalhos.length > 1 ? "s" : ""} (${Math.round(retrabalhos.reduce((a, w) => a + w.duracao_prod_s, 0) / 60)} min)`
+                : "",
+            ].filter(Boolean).join(" · "),
             { hero: true, cor: "var(--good)" },
           ) +
           kpi(
@@ -1725,6 +1740,7 @@
           `<span><i style="background:${css("--good")}"></i>Ciclo completo</span>` +
           `<span><i style="background:${css("--bad")}"></i>Fim estimado</span>` +
           `<span><i style="background:${css("--warn")}"></i>Em andamento</span>` +
+          `<span><i style="background:${css("--retrab")}"></i>Retrabalho (não conta como viga)</span>` +
           `<span><i class="sw-pausa"></i>Pausa (fora dos totais)</span>` +
           `<span><i style="background:${css("--surface-2")};border:1px solid ${css("--line")}"></i>Sem ciclo detectado</span>`;
 
@@ -1767,13 +1783,25 @@
               return `<div class="tl-cycle ${cls}" role="button" tabindex="0" data-n="${c.numero}" style="left:${l}%;width:${w}%" title="${esc(tip)}">${w > 2.2 ? c.numero : ""}</div>`;
             }).join("");
 
-            return `<div><div class="tl-head"><b>${esc(t.turno)}</b><span>${hm(ini)}–${hm(fim)}</span></div><div class="tl-track">${grade}${ciclos}${pausas}</div></div>`;
+            const reparos = (DADOS.retrabalhos || []).map((w) => {
+              const wi = t0(w.inicio), wf = t0(w.fim);
+              const a = Math.max(wi, ini), b = Math.min(wf, fim);
+              if (b <= a) return "";
+              const { l, w: largura } = pos(a, b);
+              const solda = Object.entries(w.arco || {})
+                .map(([m, v]) => `${m.replace("VigaHTT_", "")} ${fmtDur(v.arco_s)}`)
+                .join(", ");
+              const tip = `Retrabalho ${hm(wi)}–${w.em_andamento ? "…" : hm(wf)} · posições ${w.posicoes.map((p) => p + "°").join(" → ")} · solda: ${solda}`;
+              return `<div class="tl-cycle retrab" style="left:${l}%;width:${largura}%" title="${esc(tip)}">${largura > 2.2 ? "R" : ""}</div>`;
+            }).join("");
+
+            return `<div><div class="tl-head"><b>${esc(t.turno)}</b><span>${hm(ini)}–${hm(fim)}</span></div><div class="tl-track">${grade}${ciclos}${reparos}${pausas}</div></div>`;
           }).join("");
           return `<div class="tl-day"><div class="tl-date"><b>${fmtDia(dia)}</b><span>${esc(sem)}</span></div><div class="tl-shifts" style="--n:${porDia[dia].length}">${tracks}</div></div>`;
         }).join("");
 
         $("#timeline").innerHTML = html || `<div class="empty">Sem turnos produtivos no período (fim de semana).</div>`;
-        document.querySelectorAll(".tl-cycle").forEach((el) => {
+        document.querySelectorAll(".tl-cycle[data-n]").forEach((el) => {
           const abrir = () => abrirCiclo(+el.dataset.n);
           el.addEventListener("click", abrir);
           el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); abrir(); } });
@@ -1905,7 +1933,7 @@
           $("#jornadaTxt").innerHTML =
             `Só entra nos totais o tempo dentro dos turnos (seg–qui 06:30–16:20 e 16:20–01:40; sex 06:30–14:20 e 14:20–21:40), sem finais de semana, sem feriados (arquivo feriados.txt) e sem as pausas de almoço e janta (1h cada; 12:00–13:00 e 19:30–20:30 por padrão, ou inferidas pelos dados quando há solda nesses horários).` +
             (pausas ? `<br><b>Pausas consideradas:</b> ${pausas}` : "") +
-            `<br>Ciclos com mais de ${j.limite_ciclo_s / 3600} h são descartados (provável falha do sensor) e o período deles sai dos totais.`;
+            `<br>Ciclos com mais de ${j.limite_ciclo_s / 3600} h são descartados (provável falha do sensor) e o período deles sai dos totais.<br>Laterais soldadas sem solda plana desde a viga anterior são <b>retrabalho</b>: não contam como viga, nem como tempo em ciclo, nem como ocioso.`;
           try {
             await document.fonts.ready;
           } catch (e) {} // mede os rótulos dos gráficos já com a fonte final

@@ -26,7 +26,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from analise import (
     INICIO_DIA_PRODUTIVO, analisar_periodo, arco_em_janela, arco_por_turno, calcular_paradas,
-    carregar_registros, etapa_estimada, janela_do_periodo,
+    carregar_registros, etapa_estimada, janela_do_periodo, montar_retrabalhos,
 )
 from config import DURACAO_MAXIMA_CICLO_S, TZ_LOCAL
 from turnos import feriado
@@ -158,6 +158,11 @@ def calcular_dashboard(dia_inicio, dia_fim):
         {"dia": d.isoformat(), "turno": t, "produtivo_s": s}
         for (d, t), s in sorted(jornada.disponivel(a.agora, a.excluidos).items())
     ]
+    # Laterais soldadas sem solda plana antes: não contam como viga.
+    retrabalhos = [
+        {**w, "dia": w["dia"].isoformat(), "inicio": _iso(w["inicio"]), "fim": _iso(w["fim"])}
+        for w in montar_retrabalhos(a)
+    ]
     # Arco de todo o turno (inclui descartados e solda fora de ciclo) e as horas correspondentes.
     arco_turnos = [
         {"dia": d.isoformat(), "turno": t, "produtivo_s": v["produtivo_s"], "arco": v["arco"]}
@@ -197,6 +202,7 @@ def calcular_dashboard(dia_inicio, dia_fim):
         "maquinas_periodo": maquinas,
         "disponivel": disponivel,
         "arco_turnos": arco_turnos,
+        "retrabalhos": retrabalhos,
         "turnos": turnos,
         "feriados": feriados,
         "pausas": pausas,

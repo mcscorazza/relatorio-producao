@@ -12,4 +12,8 @@ DURACAO_MAXIMA_CICLO_S = 10 * 3600
 # histórico (Postgres). INCREMENTE quando mudar a lógica em girador.py/periodos.py/turnos.py:
 # assim dá para saber quais dias foram calculados com qual regra.
 # v2: ocioso passou a ser todo o tempo de turno sem ciclo (antes: só entre ciclos).
-REGRA_VERSAO = 2
+# v3: laterais com solda sem solda plana antes passaram a ser RETRABALHO (não contam como viga).
+REGRA_VERSAO = 3
+
+# Tempo mínimo de arco (s) para dizer que "houve solda" num trecho (distingue viga nova de retrabalho).
+SOLDA_MINIMA_S = 60

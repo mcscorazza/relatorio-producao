@@ -78,6 +78,7 @@ class Analise:
     excluidos: list        # [(ini, fim)] períodos dos ciclos descartados (saem dos totais)
     estados: list          # estados do girador já sem ruído: [{"dt", "angulo"}]
     lacunas_girador: list  # [(ini, fim, segundos)] sem leitura do girador
+    retrabalhos: list      # [{"inicio", "fim", "posicoes"}] laterais soldadas sem solda plana antes
 
     def fim_efetivo(self, ciclo):
         return ciclo["fim_ciclo"] or self.referencia
@@ -92,10 +93,11 @@ def analisar_periodo(reg_soldagem, reg_girador, dia_inicio, dia_fim, agora=None)
     jornada = Jornada(dia_inicio, dia_fim, arcos, agora)
     indices_arco = {maq: IndiceArco(ivs) for maq, ivs in arcos.items()}
 
-    descartados, estados = [], []
+    descartados, estados, retrabalhos = [], [], []
     ciclos = detectar_ciclos_por_ancora(
         reg_girador, janela_inicio, janela_fim,
         arcos=uniao_de_arcos(arcos), descartados=descartados, estados_saida=estados,
+        retrabalhos=retrabalhos,
     )
     referencia = min(janela_fim, agora)
     # Ciclos acima do limite de duração (falha do sensor): o período deles sai dos totais.
@@ -108,7 +110,7 @@ def analisar_periodo(reg_soldagem, reg_girador, dia_inicio, dia_fim, agora=None)
         agora=agora, referencia=referencia,
         jornada=jornada, indices_arco=indices_arco,
         ciclos=ciclos, descartados=descartados, excluidos=excluidos,
-        estados=estados, lacunas_girador=lacunas_girador,
+        estados=estados, lacunas_girador=lacunas_girador, retrabalhos=retrabalhos,
     )
 
 
@@ -151,7 +153,7 @@ def etapa_estimada(cod, ciclo, etapa):
 
 
 def calcular_paradas(a):
-    """Tempo ocioso = TODO o tempo produtivo de cada turno em que não havia ciclo.
+    """Tempo ocioso = TODO o tempo produtivo de cada turno sem ciclo e sem retrabalho.
 
     Inclui o início do turno até o 1º ciclo, os intervalos entre ciclos e o último
     ciclo até o fim do turno (ou até agora, se o turno ainda não acabou). Só conta
@@ -160,14 +162,15 @@ def calcular_paradas(a):
 
     Retorna [{"inicio", "fim", "duracao_s", "dia" (date), "turno",
               "entre": [n_antes | None, n_depois | None],
-              "inicio_em": "inicio_turno" | "ciclo" | "descartado",
-              "fim_em": "fim_turno" | "agora" | "ciclo" | "descartado",
+              "inicio_em": "inicio_turno" | "ciclo" | "descartado" | "retrabalho",
+              "fim_em": "fim_turno" | "agora" | "ciclo" | "descartado" | "retrabalho",
               "ciclo_antes_inicio", "ciclo_depois_inicio"}]
     `inicio_em`/`fim_em` dizem o que delimita o período; os ciclos vizinhos são
     identificados pelo início (estável mesmo quando caem em dias diferentes).
     """
     ocupados = [(c["inicio_ciclo"], a.fim_efetivo(c), "ciclo", c) for c in a.ciclos]
     ocupados += [(x, y, "descartado", None) for x, y in a.excluidos]
+    ocupados += [(r["inicio"], r["fim"] or a.referencia, "retrabalho", None) for r in a.retrabalhos]
     ocupados.sort(key=lambda o: o[0])
 
     paradas = []
@@ -262,6 +265,22 @@ def montar_ciclos(a):
     return resultado
 
 
+def montar_retrabalhos(a):
+    """Retrabalhos com dia/turno, tempo produtivo e arco por máquina (tela e banco)."""
+    resultado = []
+    for r in a.retrabalhos:
+        fim = r["fim"] or a.referencia
+        dia, turno = a.jornada.turno_de(r["inicio"])
+        resultado.append({
+            "dia": dia, "turno": turno, "inicio": r["inicio"], "fim": fim,
+            "em_andamento": r["fim"] is None,
+            "posicoes": r["posicoes"],
+            "duracao_prod_s": a.jornada.segundos(r["inicio"], fim),
+            "arco": arco_em_janela(a.indices_arco, a.jornada, r["inicio"], fim),
+        })
+    return resultado
+
+
 def montar_tombos(a, reg_girador):
     """Cada mudança de posição do girador (tombo) nos dias analisados.
 
@@ -311,7 +330,7 @@ def resumo_por_turno(a, ciclos, paradas):
             "dia": dia, "turno": rotulo, "inicio": ini, "fim": fim,
             "produtivo_s": disponivel.get((dia, rotulo), 0.0),
             "vigas_concluidas": 0, "ciclos_total": 0, "ciclos_descartados": 0,
-            "tempo_em_ciclo_s": 0.0, "ocioso_s": 0.0, "arco": {},
+            "tempo_em_ciclo_s": 0.0, "ocioso_s": 0.0, "retrabalho_s": 0.0, "arco": {},
         }
     for c in ciclos:
         r = resumo.get((c["dia"], c["turno"]))
@@ -332,6 +351,10 @@ def resumo_por_turno(a, ciclos, paradas):
         r = resumo.get((p["dia"], p["turno"]))
         if r:
             r["ocioso_s"] += p["duracao_s"]
+    for w in montar_retrabalhos(a):
+        r = resumo.get((w["dia"], w["turno"]))
+        if r:
+            r["retrabalho_s"] += w["duracao_prod_s"]
     turnos_arco = arco_por_turno(a)
     for chave, r in resumo.items():
         total = turnos_arco.get(chave, {"produtivo_s": 0.0, "arco": {}})

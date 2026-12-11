@@ -100,6 +100,14 @@ FROM turno_arco a JOIN turno_dia d ON d.id = a.turno_id ORDER BY d.dia DESC, d.i
 - Um dia sem nenhuma leitura de solda nem do girador não gera linhas.
 - Feriados vêm de `feriados.txt`; mantenha-o atualizado também na EC2.
 
+### Retrabalho
+Laterais (90°/270°) com solda quando **não houve solda plana (0°/180°) desde a viga anterior** são tratadas como
+**retrabalho**: não contam como viga, não entram no tempo em ciclo nem no ocioso e aparecem em outra cor na
+linha do tempo. No banco: tabela `retrabalho` (+ `retrabalho_arco`) e coluna `turno_dia.retrabalho_s`.
+Limites: o primeiro trabalho dos dados carregados não pode ser classificado (não há viga anterior para comparar),
+e um reparo de um lado só com até 10 min, que volta à mesma posição, é removido pelo filtro de ruído.
+O tempo mínimo de arco que conta como "houve solda" é `config.SOLDA_MINIMA_S`.
+
 ### As duas porcentagens de arco
 | Medida | Conta | Colunas |
 |---|---|---|

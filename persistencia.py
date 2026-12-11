@@ -53,7 +53,7 @@ def _arcos_turno(cur, turno_id, nos_ciclos, no_turno):
         )
 
 
-def gravar_dia(cur, dia, resumos, pausas, ciclos, tombos, regra_versao, origem_pausa):
+def gravar_dia(cur, dia, resumos, pausas, ciclos, tombos, regra_versao, origem_pausa, retrabalhos=()):
     """Apaga e regrava todo o histórico de um dia produtivo. Retorna as contagens gravadas.
 
     resumos: lista de analise.resumo_por_turno(...).values() do dia
@@ -67,6 +67,7 @@ def gravar_dia(cur, dia, resumos, pausas, ciclos, tombos, regra_versao, origem_p
     cur.execute("DELETE FROM turno_dia WHERE dia = %s", (dia,))
     cur.execute("DELETE FROM ciclo WHERE dia = %s", (dia,))          # cascata: etapas e arcos
     cur.execute("DELETE FROM girador_tombo WHERE dia = %s", (dia,))
+    cur.execute("DELETE FROM retrabalho WHERE dia = %s", (dia,))     # cascata: arcos
 
     n = {"turnos": 0, "ciclos": 0, "etapas": 0, "tombos": 0, "pausas": 0}
 
@@ -76,11 +77,11 @@ def gravar_dia(cur, dia, resumos, pausas, ciclos, tombos, regra_versao, origem_p
         cur.execute(
             """INSERT INTO turno_dia (dia, turno, inicio, fim, produtivo_s, vigas_concluidas, ciclos_total,
                                       ciclos_descartados, tempo_em_ciclo_s, ocioso_s, ocupacao_pct, regra_versao,
-                                      produtivo_total_s)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+                                      produtivo_total_s, retrabalho_s)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (r["dia"], r["turno"], r["inicio"], r["fim"], r["produtivo_s"], r["vigas_concluidas"],
              r["ciclos_total"], r["ciclos_descartados"], r["tempo_em_ciclo_s"], r["ocioso_s"],
-             r["ocupacao_pct"], regra_versao, r["produtivo_total_s"]),
+             r["ocupacao_pct"], regra_versao, r["produtivo_total_s"], r["retrabalho_s"]),
         )
         turno_id[r["turno"]] = cur.fetchone()[0]
         _arcos_turno(cur, turno_id[r["turno"]], r["arco"], r["arco_turno"])
@@ -121,6 +122,19 @@ def gravar_dia(cur, dia, resumos, pausas, ciclos, tombos, regra_versao, origem_p
             _arcos(cur, "INSERT INTO etapa_arco (etapa_id, maquina, arco_s, corrente_a) VALUES (%s,%s,%s,%s)",
                    cur.fetchone()[0], e["arco"])
             n["etapas"] += 1
+
+    # --- retrabalhos (não são vigas) -------------------------------------------
+    for w in retrabalhos:
+        tid = turno_id.get(w["turno"])
+        cur.execute(
+            """INSERT INTO retrabalho (turno_id, dia, turno, inicio, fim, posicoes, duracao_prod_s, regra_versao)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            (tid, w["dia"], w["turno"], w["inicio"], w["fim"], "→".join(f"{p}°" for p in w["posicoes"]),
+             w["duracao_prod_s"], regra_versao),
+        )
+        _arcos(cur, "INSERT INTO retrabalho_arco (retrabalho_id, maquina, arco_s, corrente_a) VALUES (%s,%s,%s,%s)",
+               cur.fetchone()[0], w["arco"])
+        n["retrabalhos"] = n.get("retrabalhos", 0) + 1
 
     # --- tombos do girador --------------------------------------------------------
     for t in tombos:

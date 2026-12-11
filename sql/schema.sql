@@ -45,6 +45,28 @@ CREATE TABLE IF NOT EXISTS turno_dia (
 );
 ALTER TABLE turno_dia ADD COLUMN IF NOT EXISTS produtivo_total_s numeric(12,1);
 
+-- Retrabalho: laterais soldadas sem solda plana antes (viga anterior). NÃO conta como viga nem como ocioso.
+ALTER TABLE turno_dia ADD COLUMN IF NOT EXISTS retrabalho_s numeric(12,1);
+CREATE TABLE IF NOT EXISTS retrabalho (
+    id              bigserial PRIMARY KEY,
+    turno_id        bigint REFERENCES turno_dia(id) ON DELETE CASCADE,   -- nulo se fora de turno
+    dia             date        NOT NULL,
+    turno           text        NOT NULL,
+    inicio          timestamptz NOT NULL,
+    fim             timestamptz NOT NULL,
+    posicoes        text,                                    -- ex.: 270°→90°
+    duracao_prod_s  numeric(12,1) NOT NULL,
+    regra_versao    integer     NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_retrabalho_dia ON retrabalho (dia);
+CREATE TABLE IF NOT EXISTS retrabalho_arco (
+    retrabalho_id  bigint REFERENCES retrabalho(id) ON DELETE CASCADE,
+    maquina        text NOT NULL,
+    arco_s         numeric(12,1) NOT NULL,
+    corrente_a     numeric(8,1),
+    PRIMARY KEY (retrabalho_id, maquina)
+);
+
 -- Arco/corrente por máquina no turno
 --   arco_s        = soma dos ciclos válidos do turno   -> % durante os ciclos = arco_s / turno_dia.tempo_em_ciclo_s
 --   arco_turno_s  = TODO o arco nas horas do turno     -> % nos turnos        = arco_turno_s / turno_dia.produtivo_total_s
@@ -135,8 +157,8 @@ CREATE TABLE IF NOT EXISTS parada (
     duracao_prod_s       numeric(12,1) NOT NULL,
     ciclo_anterior_id    bigint REFERENCES ciclo(id) ON DELETE SET NULL,   -- nulo se começa no início do turno
     ciclo_seguinte_id    bigint REFERENCES ciclo(id) ON DELETE SET NULL,   -- nulo se vai até o fim do turno/agora
-    limite_inicio        text,       -- 'inicio_turno' | 'ciclo' | 'descartado'
-    limite_fim           text        -- 'fim_turno' | 'agora' | 'ciclo' | 'descartado'
+    limite_inicio        text,       -- 'inicio_turno' | 'ciclo' | 'descartado' | 'retrabalho'
+    limite_fim           text        -- 'fim_turno' | 'agora' | 'ciclo' | 'descartado' | 'retrabalho'
 );
 -- bancos criados antes desta definição (idempotente)
 ALTER TABLE parada ADD COLUMN IF NOT EXISTS limite_inicio text;

@@ -3,7 +3,7 @@ from collections import Counter
 from dados import parse_iso_utc
 
 from datetime import datetime, timedelta
-from config import DURACAO_MAXIMA_CICLO_S, TZ_LOCAL
+from config import DURACAO_MAXIMA_CICLO_S, SOLDA_MINIMA_S, TZ_LOCAL
 
 def resumir_girador(registros, janela_inicio, janela_fim):
     contagem = Counter()
@@ -53,8 +53,19 @@ def _primeiro_arco(arcos, fins, ini, fim):
     return datetime.fromtimestamp(max(arcos[k][0], ini_ts), tz=TZ_LOCAL)
 
 
+def _segundos_de_arco(arcos, fins, ini, fim):
+    """Segundos de arco (união das máquinas) entre os datetimes `ini` e `fim`."""
+    a, b = ini.timestamp(), fim.timestamp()
+    total = 0.0
+    k = bisect_right(fins, a)
+    while k < len(arcos) and arcos[k][0] < b:
+        total += min(arcos[k][1], b) - max(arcos[k][0], a)
+        k += 1
+    return total
+
+
 def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None, descartados=None,
-                               estados_saida=None):
+                               estados_saida=None, retrabalhos=None):
     """
     Detecta ciclos completos (Etapas 10 a 60) pelas âncoras laterais.
 
@@ -68,6 +79,11 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
       chega em 0°/180° (e antes da etapa 30). Sem `arcos` (ou sem solda nesse
       trecho), usa o instante em que o girador chegou na posição.
     - Etapa 10: cinco minutos antes da etapa 20.
+    - RETRABALHO (não é viga): laterais com solda quando, desde a viga trabalhada
+      anterior, não houve solda plana em 0°/180° (ex.: nervuras esquecidas de uma
+      viga anterior). Só é avaliado com `arcos` e quando há uma viga anterior nos
+      dados carregados. Se `retrabalhos` (lista) for informada, recebe
+      [{"inicio", "fim" (None se em andamento), "posicoes"}] dentro da janela.
     - Retrabalho na etapa 40: uma lateral que vem DIRETO depois da etapa 40
       (sem passar por 0°/180°, depois de removido o ruído) não é uma nova viga,
       pois toda viga começa com a etapa 20 em 0°/180°. Ela é absorvida pela
@@ -215,6 +231,8 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
     ciclos = []
     i = 0
     numero_ciclo = 1
+    retrab_todos = []
+    idx_ultimo_trabalho = None  # último estado lateral de uma viga/retrabalho já reconhecido
 
     while i < len(estados):
         ang_30 = estados[i]["angulo"]
@@ -236,6 +254,32 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
 
         ang_esperado_20 = estados[idx_20]["angulo"]
         ang_oposto_20 = 180 if ang_esperado_20 == 0 else 0
+
+        # Retrabalho: laterais com solda sem solda plana desde a última viga.
+        if arcos and idx_ultimo_trabalho is not None:
+            fim_bloco = idx_30
+            while fim_bloco + 1 < len(estados) and estados[fim_bloco + 1]["angulo"] in (90, 270):
+                fim_bloco += 1
+
+            def fim_estado(k):
+                return estados[k + 1]["dt"] if k + 1 < len(estados) else referencia
+
+            solda_plana = sum(
+                _segundos_de_arco(arcos, fins_arcos, estados[k]["dt"], fim_estado(k))
+                for k in range(idx_ultimo_trabalho + 1, idx_30)
+                if estados[k]["angulo"] in (0, 180)
+            )
+            solda_lateral = _segundos_de_arco(arcos, fins_arcos, estados[idx_30]["dt"], fim_estado(fim_bloco))
+
+            if solda_plana < SOLDA_MINIMA_S <= solda_lateral:
+                retrab_todos.append({
+                    "inicio": estados[idx_30]["dt"],
+                    "fim": estados[fim_bloco + 1]["dt"] if fim_bloco + 1 < len(estados) else None,
+                    "posicoes": [estados[k]["angulo"] for k in range(idx_30, fim_bloco + 1)],
+                })
+                idx_ultimo_trabalho = fim_bloco
+                i = fim_bloco + 1
+                continue
 
         # Procurar a primeira âncora lateral oposta: etapa 40.
         idx_40 = -1
@@ -423,6 +467,27 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
             # Avançar para evitar reutilizar as âncoras do mesmo ciclo.
             i = idx_60 if idx_60 != -1 else idx_40
             i += 1
+            idx_ultimo_trabalho = idx_retrab[-1] if idx_retrab else idx_40
+
+    # ---------------------------------------------------------
+    # 8.0 Um retrabalho encerra o ciclo que ainda estava aberto: para a
+    #     viga do retrabalho estar no girador, a anterior já saiu.
+    # ---------------------------------------------------------
+    for r in retrab_todos:
+        anteriores = [c for c in ciclos if c["inicio_ciclo"] < r["inicio"] and not c.get("descartar")]
+        if not anteriores or anteriores[-1]["fim_ciclo"] is not None:
+            continue
+        c = anteriores[-1]
+        for chave in ("etapa_20", "etapa_30", "etapa_40", "etapa_50"):
+            e = c[chave]
+            if e and e["inicio"] < r["inicio"] and (e["fim"] is None or e["fim"] > r["inicio"]):
+                e["fim"] = r["inicio"]
+                e["duracao"] = (r["inicio"] - e["inicio"]).total_seconds()
+                e["status"] = "Finalizada"
+        c["fim_ciclo"] = r["inicio"]
+        c["duracao_ciclo"] = (r["inicio"] - c["inicio_ciclo"]).total_seconds()
+        c["status"] = "Completo"
+        c["fim_forcado"] = True
 
     # ---------------------------------------------------------
     # 8.1 Finalizar ciclos sem etapa 60 quando já existe um próximo
@@ -494,6 +559,27 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
             (fim_prox - proximo["inicio_ciclo"]).total_seconds()
             if fim_prox else None
         )
+
+    for r in retrab_todos:
+        if not r["fim"]:
+            continue
+        for c in ciclos:
+            if not (r["inicio"] <= c["inicio_ciclo"] < r["fim"]) or not c["etapa_10"]:
+                continue
+            e10, e20 = c["etapa_10"], c["etapa_20"]
+            if r["fim"] < e20["inicio"]:
+                e10["inicio"] = r["fim"]
+                e10["duracao"] = (e10["fim"] - r["fim"]).total_seconds()
+                c["inicio_ciclo"] = r["fim"]
+            else:
+                c["etapa_10"] = None
+                c["inicio_ciclo"] = e20["inicio"]
+            c["duracao_ciclo"] = (
+                (c["fim_ciclo"] - c["inicio_ciclo"]).total_seconds() if c["fim_ciclo"] else None
+            )
+
+    if retrabalhos is not None:
+        retrabalhos.extend(r for r in retrab_todos if janela_inicio <= r["inicio"] <= janela_fim)
 
     # ---------------------------------------------------------
     # 8.3 Descartar ciclos com duração anormal (> 5 h)
