@@ -275,6 +275,7 @@ def montar_retrabalhos(a):
             "dia": dia, "turno": turno, "inicio": r["inicio"], "fim": fim,
             "em_andamento": r["fim"] is None,
             "posicoes": r["posicoes"],
+            "inicio_giro": r["inicio_giro"], "fim_giro": r["fim_giro"],
             "duracao_prod_s": a.jornada.segundos(r["inicio"], fim),
             "arco": arco_em_janela(a.indices_arco, a.jornada, r["inicio"], fim),
         })

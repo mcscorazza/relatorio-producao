@@ -107,6 +107,9 @@ linha do tempo. No banco: tabela `retrabalho` (+ `retrabalho_arco`) e coluna `tu
 Limites: o primeiro trabalho dos dados carregados não pode ser classificado (não há viga anterior para comparar),
 e um reparo de um lado só com até 10 min, que volta à mesma posição, é removido pelo filtro de ruído.
 O tempo mínimo de arco que conta como "houve solda" é `config.SOLDA_MINIMA_S`.
+O retrabalho inclui **10 min antes e 10 min depois** das laterais (entrada e saída da viga no girador,
+`config.MARGEM_RETRABALHO_S`), cortados onde encostariam num ciclo ou em outro retrabalho; o movimento real
+fica em `retrabalho.inicio_giro/fim_giro`.
 
 ### As duas porcentagens de arco
 | Medida | Conta | Colunas |

@@ -1791,7 +1791,8 @@
               const solda = Object.entries(w.arco || {})
                 .map(([m, v]) => `${m.replace("VigaHTT_", "")} ${fmtDur(v.arco_s)}`)
                 .join(", ");
-              const tip = `Retrabalho ${hm(wi)}–${w.em_andamento ? "…" : hm(wf)} · posições ${w.posicoes.map((p) => p + "°").join(" → ")} · solda: ${solda}`;
+              const gi = w.inicio_giro && hm(t0(w.inicio_giro)), gf = w.fim_giro && hm(t0(w.fim_giro));
+              const tip = `Retrabalho ${hm(wi)}–${w.em_andamento ? "…" : hm(wf)} (laterais ${gi || "…"}–${gf || "…"}; inclui entrada e saída da viga) · posições ${w.posicoes.map((p) => p + "°").join(" → ")} · solda: ${solda}`;
               return `<div class="tl-cycle retrab" style="left:${l}%;width:${largura}%" title="${esc(tip)}">${largura > 2.2 ? "R" : ""}</div>`;
             }).join("");
 

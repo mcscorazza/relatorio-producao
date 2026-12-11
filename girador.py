@@ -3,7 +3,7 @@ from collections import Counter
 from dados import parse_iso_utc
 
 from datetime import datetime, timedelta
-from config import DURACAO_MAXIMA_CICLO_S, SOLDA_MINIMA_S, TZ_LOCAL
+from config import DURACAO_MAXIMA_CICLO_S, MARGEM_RETRABALHO_S, SOLDA_MINIMA_S, TZ_LOCAL
 
 def resumir_girador(registros, janela_inicio, janela_fim):
     contagem = Counter()
@@ -83,7 +83,9 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
       anterior, não houve solda plana em 0°/180° (ex.: nervuras esquecidas de uma
       viga anterior). Só é avaliado com `arcos` e quando há uma viga anterior nos
       dados carregados. Se `retrabalhos` (lista) for informada, recebe
-      [{"inicio", "fim" (None se em andamento), "posicoes"}] dentro da janela.
+      [{"inicio", "fim" (None se em andamento), "posicoes", "inicio_giro", "fim_giro"}]
+      dentro da janela. "inicio"/"fim" incluem MARGEM_RETRABALHO_S antes e depois
+      (entrada/saída da viga no girador); "*_giro" são as laterais de fato.
     - Retrabalho na etapa 40: uma lateral que vem DIRETO depois da etapa 40
       (sem passar por 0°/180°, depois de removido o ruído) não é uma nova viga,
       pois toda viga começa com a etapa 20 em 0°/180°. Ela é absorvida pela
@@ -577,6 +579,23 @@ def detectar_ciclos_por_ancora(registros, janela_inicio, janela_fim, arcos=None,
             c["duracao_ciclo"] = (
                 (c["fim_ciclo"] - c["inicio_ciclo"]).total_seconds() if c["fim_ciclo"] else None
             )
+
+    # Entrada e saída da viga no girador: MARGEM antes e depois das laterais, sem
+    # invadir ciclos nem outros retrabalhos. "inicio_giro"/"fim_giro" guardam o
+    # movimento real das laterais; "inicio"/"fim" passam a incluir a margem.
+    margem = timedelta(seconds=MARGEM_RETRABALHO_S)
+    fim_anterior = None
+    for r in retrab_todos:  # ordem cronológica
+        r["inicio_giro"], r["fim_giro"] = r["inicio"], r["fim"]
+        pisos = [c["fim_ciclo"] for c in ciclos if c["fim_ciclo"] and c["fim_ciclo"] <= r["inicio"]]
+        if fim_anterior:
+            pisos.append(fim_anterior)
+        r["inicio"] = max([r["inicio"] - margem] + pisos)
+        if r["fim"]:
+            tetos = [c["inicio_ciclo"] for c in ciclos if c["inicio_ciclo"] >= r["fim"]]
+            tetos += [x["inicio"] for x in retrab_todos if x is not r and x["inicio"] > r["fim"]]
+            r["fim"] = min([r["fim"] + margem] + tetos)
+        fim_anterior = r["fim"]
 
     if retrabalhos is not None:
         retrabalhos.extend(r for r in retrab_todos if janela_inicio <= r["inicio"] <= janela_fim)

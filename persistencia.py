@@ -127,10 +127,11 @@ def gravar_dia(cur, dia, resumos, pausas, ciclos, tombos, regra_versao, origem_p
     for w in retrabalhos:
         tid = turno_id.get(w["turno"])
         cur.execute(
-            """INSERT INTO retrabalho (turno_id, dia, turno, inicio, fim, posicoes, duracao_prod_s, regra_versao)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+            """INSERT INTO retrabalho (turno_id, dia, turno, inicio, fim, posicoes, duracao_prod_s, regra_versao,
+                                       inicio_giro, fim_giro)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
             (tid, w["dia"], w["turno"], w["inicio"], w["fim"], "→".join(f"{p}°" for p in w["posicoes"]),
-             w["duracao_prod_s"], regra_versao),
+             w["duracao_prod_s"], regra_versao, w["inicio_giro"], w["fim_giro"]),
         )
         _arcos(cur, "INSERT INTO retrabalho_arco (retrabalho_id, maquina, arco_s, corrente_a) VALUES (%s,%s,%s,%s)",
                cur.fetchone()[0], w["arco"])

@@ -160,7 +160,8 @@ def calcular_dashboard(dia_inicio, dia_fim):
     ]
     # Laterais soldadas sem solda plana antes: não contam como viga.
     retrabalhos = [
-        {**w, "dia": w["dia"].isoformat(), "inicio": _iso(w["inicio"]), "fim": _iso(w["fim"])}
+        {**w, "dia": w["dia"].isoformat(), "inicio": _iso(w["inicio"]), "fim": _iso(w["fim"]),
+         "inicio_giro": _iso(w["inicio_giro"]), "fim_giro": _iso(w["fim_giro"])}
         for w in montar_retrabalhos(a)
     ]
     # Arco de todo o turno (inclui descartados e solda fora de ciclo) e as horas correspondentes.

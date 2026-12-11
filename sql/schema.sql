@@ -52,12 +52,17 @@ CREATE TABLE IF NOT EXISTS retrabalho (
     turno_id        bigint REFERENCES turno_dia(id) ON DELETE CASCADE,   -- nulo se fora de turno
     dia             date        NOT NULL,
     turno           text        NOT NULL,
-    inicio          timestamptz NOT NULL,
-    fim             timestamptz NOT NULL,
+    inicio          timestamptz NOT NULL,                    -- inclui 10 min antes (entrada da viga no girador)
+    fim             timestamptz NOT NULL,                    -- inclui 10 min depois (saída da viga)
+    inicio_giro     timestamptz,                             -- movimento real nas laterais
+    fim_giro        timestamptz,
     posicoes        text,                                    -- ex.: 270°→90°
     duracao_prod_s  numeric(12,1) NOT NULL,
     regra_versao    integer     NOT NULL
 );
+-- bancos criados antes da margem (idempotente)
+ALTER TABLE retrabalho ADD COLUMN IF NOT EXISTS inicio_giro timestamptz;
+ALTER TABLE retrabalho ADD COLUMN IF NOT EXISTS fim_giro timestamptz;
 CREATE INDEX IF NOT EXISTS ix_retrabalho_dia ON retrabalho (dia);
 CREATE TABLE IF NOT EXISTS retrabalho_arco (
     retrabalho_id  bigint REFERENCES retrabalho(id) ON DELETE CASCADE,
